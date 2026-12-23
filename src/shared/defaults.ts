@@ -5,6 +5,7 @@ export const SECTION_DEFAULT_TITLES: Record<SectionKey, string> = {
   members: '歡迎新會員',
   gifts: '感謝贈送會員',
   donations: '感謝 Super Chat',
+  jewels: '感謝禮物',
   milestones: '會員里程碑',
 }
 
@@ -18,6 +19,7 @@ export const DEFAULT_SECTIONS: SectionSetting[] = [
   { key: 'members', enabled: true, title: SECTION_DEFAULT_TITLES.members },
   { key: 'gifts', enabled: true, title: SECTION_DEFAULT_TITLES.gifts },
   { key: 'donations', enabled: true, title: SECTION_DEFAULT_TITLES.donations },
+  { key: 'jewels', enabled: true, title: SECTION_DEFAULT_TITLES.jewels },
   { key: 'milestones', enabled: true, title: SECTION_DEFAULT_TITLES.milestones },
 ]
 

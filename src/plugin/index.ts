@@ -3,7 +3,7 @@
 import { dirname, join } from 'node:path'
 import { createDefaultState, normalizeSettings } from '../shared/defaults'
 import { PLUGIN_UID, type PersistedState, type PluginAction, type ServiceInfo, type StateResponse, type UpdateStatus } from '../shared/types'
-import { applyComment, applyEvent, normalizeCommentsPayload, type IncomingComment, type IncomingEvent } from './aggregator'
+import { applyComment, applyEvent, applyServices, normalizeCommentsPayload, type IncomingComment, type IncomingEvent } from './aggregator'
 import { checkForUpdate, installUpdate } from './update'
 
 interface Store {
@@ -42,9 +42,13 @@ function loadState(): PersistedState {
   const raw = store?.get(STATE_KEY) as Partial<PersistedState> | undefined
   const base = createDefaultState()
   if (!raw || typeof raw !== 'object') return base
+  const sessions = raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {}
+  for (const s of Object.values(sessions)) {
+    if (s && typeof s === 'object' && !Array.isArray(s.jewels)) s.jewels = []
+  }
   return {
     settings: normalizeSettings(raw.settings),
-    sessions: raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {},
+    sessions,
     manualRaids: Array.isArray(raw.manualRaids) ? raw.manualRaids : [],
     replayToken: typeof raw.replayToken === 'number' ? raw.replayToken : 0,
   }
@@ -70,6 +74,7 @@ function setServices(list: unknown): void {
   services = list
     .filter((s) => s && typeof s.id === 'string' && isYouTubeUrl(s.url))
     .map((s) => ({ id: s.id as string, name: String(s.name ?? s.id) }))
+  if (applyServices(state, list)) scheduleSave()
 }
 
 function isYouTubeUrl(url: unknown): boolean {

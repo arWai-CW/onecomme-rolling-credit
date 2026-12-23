@@ -135,6 +135,17 @@ export function buildCredits(state: PersistedState): CreditSection[] {
           detail: formatAmounts(d.amounts),
         }))
       }
+      case 'jewels': {
+        const list = mergeBy(sessions.flatMap((s) => s.jewels ?? []), (a, b) => {
+          a.count += b.count
+        })
+        return list.map((j) => ({
+          key: j.userId,
+          name: j.name,
+          profileImage: img(j.profileImage),
+          detail: `×${j.count}`,
+        }))
+      }
       case 'milestones': {
         const list = mergeBy(sessions.flatMap((s) => s.milestones), () => {})
         return list.map((m) => ({

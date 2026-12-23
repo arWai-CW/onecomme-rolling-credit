@@ -11,6 +11,7 @@
     members: '新會員（加入 + 被贈送）',
     gifts: '會員贈送者',
     donations: 'Super Chat / Super Sticker',
+    jewels: 'YouTube 禮物（Jewel）',
     milestones: '會員里程碑',
   }
 
@@ -181,7 +182,7 @@
     <section class="card">
       <h2>本次直播</h2>
       {#if sessionInfo.length === 0}
-        <p class="muted">尚未收到任何會員 / Super Chat / 降落事件。</p>
+        <p class="muted">尚未收到任何直播留言或贊助事件。</p>
       {:else}
         <ul class="sessions">
           {#each sessionInfo as s (s.serviceId)}

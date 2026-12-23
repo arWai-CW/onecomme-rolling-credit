@@ -4,6 +4,7 @@
 import type {
   DonationEntry,
   GifterEntry,
+  JewelEntry,
   MemberEntry,
   PersistedState,
   Person,
@@ -44,6 +45,7 @@ export interface IncomingCommentData {
   currency?: string
   unit?: string
   giftCount?: number
+  combo?: number
   membership?: { primary?: string; sub?: string }
   giftReceivers?: Array<{
     userId?: string
@@ -65,6 +67,33 @@ export interface IncomingEvent {
   event?: { kind?: string }
   message?: string
   user?: { userId?: string; name?: string }
+}
+
+export interface IncomingService {
+  id?: string
+  name?: string
+  url?: string
+}
+
+export function extractYouTubeLiveId(url: unknown): string {
+  if (typeof url !== 'string' || !url) return ''
+  try {
+    const u = new URL(url)
+    const host = u.hostname.toLowerCase()
+    if (host === 'youtu.be' || host.endsWith('.youtu.be')) {
+      return u.pathname.split('/').filter(Boolean)[0] ?? ''
+    }
+    if (host === 'youtube.com' || host.endsWith('.youtube.com')) {
+      const parts = u.pathname.split('/').filter(Boolean)
+      if (parts[0] === 'watch') return u.searchParams.get('v') ?? ''
+      if ((parts[0] === 'live' || parts[0] === 'shorts' || parts[0] === 'video') && parts[1]) {
+        return parts[1]
+      }
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return ''
 }
 
 export function normalizeCommentsPayload(payload: unknown): IncomingComment[] {
@@ -109,6 +138,7 @@ function newSession(serviceId: string, serviceName: string, liveId: string, now:
     members: [],
     gifters: [],
     donations: [],
+    jewels: [],
     milestones: [],
     raids: [],
     seenIds: [],
@@ -186,6 +216,27 @@ function addDonation(session: Session, p: Person, at: number, currency: string, 
   entry.amounts[currency] = Math.round((prev + amount) * 100) / 100
 }
 
+function addJewel(session: Session, p: Person, at: number, count: number): void {
+  session.jewels ??= []
+  const existing = session.jewels.find((j) => j.userId === p.userId)
+  if (existing) {
+    existing.count += count
+    existing.name = p.name || existing.name
+    existing.profileImage = p.profileImage || existing.profileImage
+    return
+  }
+  const entry: JewelEntry = { ...p, at, count }
+  session.jewels.push(entry)
+}
+
+function jewelCount(d: IncomingCommentData): number {
+  const giftCount = Number(d.giftCount)
+  if (Number.isFinite(giftCount) && giftCount > 0) return giftCount
+  const combo = Number(d.combo)
+  if (Number.isFinite(combo) && combo > 0) return combo
+  return 1
+}
+
 function addRaid(session: Session, raid: RaidEntry): boolean {
   if (session.raids.some((r) => r.id === raid.id)) return false
   if (session.raids.some((r) => r.name === raid.name && Math.abs(r.at - raid.at) < RAID_DEDUPE_MS)) return false
@@ -224,13 +275,28 @@ export function applyComment(state: PersistedState, c: IncomingComment, now = Da
   if (!c || !c.data || !isYouTubeComment(c)) return false
   if (c.meta?.isUpdate) return false
   const d = c.data
-  const isRedirect = d.event?.kind === 'redirect'
-  if (!isRedirect && !d.giftType) return false
-  if (d.giftType === 'jewel') return false // jewels are not money; not part of the credits
-
   const serviceId = c.id || 'unknown'
-  const session = ensureSession(state, serviceId, c.name ?? '', d.liveId ?? '', now)
-  if (!markSeen(session, d.id)) return false
+  const liveId = d.liveId ?? ''
+
+  // Normal chat also carries liveId: switch/reset the session as soon as a new
+  // stream starts so a stream without donations/members never shows the last stream's credits.
+  let sessionSwitched = false
+  if (liveId) {
+    const prev = state.sessions[serviceId]
+    if (!prev || prev.liveId !== liveId) {
+      ensureSession(state, serviceId, c.name ?? '', liveId, now)
+      sessionSwitched = true
+    } else {
+      prev.updatedAt = now
+      if (c.name) prev.serviceName = c.name
+    }
+  }
+
+  const isRedirect = d.event?.kind === 'redirect'
+  if (!isRedirect && !d.giftType) return sessionSwitched
+
+  const session = ensureSession(state, serviceId, c.name ?? '', liveId, now)
+  if (!markSeen(session, d.id)) return sessionSwitched
 
   const at = toTime(d.timestamp, now)
   const person = personOf(d)
@@ -238,7 +304,7 @@ export function applyComment(state: PersistedState, c: IncomingComment, now = Da
 
   if (isRedirect) {
     const name = person.name || d.comment || '?'
-    return addRaid(session, { id: d.id || `raid-${at}-${name}`, name, at })
+    return addRaid(session, { id: d.id || `raid-${at}-${name}`, name, at }) || sessionSwitched
   }
 
   switch (d.giftType) {
@@ -246,6 +312,10 @@ export function applyComment(state: PersistedState, c: IncomingComment, now = Da
     case 'supersticker': {
       if (typeof d.price !== 'number' || !Number.isFinite(d.price)) return true
       addDonation(session, person, at, d.currency || d.unit || '', d.price)
+      return true
+    }
+    case 'jewel': {
+      addJewel(session, person, at, jewelCount(d))
       return true
     }
     case 'subscribe':
@@ -272,6 +342,24 @@ export function applyComment(state: PersistedState, c: IncomingComment, now = Da
     default:
       return true
   }
+}
+
+/** Apply a `services` update: reset a frame's session if its YouTube URL now points to a different liveId. */
+export function applyServices(state: PersistedState, list: unknown, now = Date.now()): boolean {
+  if (!Array.isArray(list)) return false
+  let changed = false
+  for (const raw of list) {
+    const s = raw as IncomingService | undefined
+    if (!s || typeof s.id !== 'string') continue
+    const liveId = extractYouTubeLiveId(s.url)
+    if (!liveId) continue
+    const current = state.sessions[s.id]
+    if (current && current.liveId && current.liveId !== liveId) {
+      ensureSession(state, s.id, s.name ?? '', liveId, now)
+      changed = true
+    }
+  }
+  return changed
 }
 
 /** Apply an `events` payload (YouTube redirect = raid). */

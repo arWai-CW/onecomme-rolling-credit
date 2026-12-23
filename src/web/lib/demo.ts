@@ -37,6 +37,10 @@ export function demoState(settings?: Settings): PersistedState {
       { ...p(11), at: t0 + 500, amounts: { HKD: 78 } },
       { ...p(12), at: t0 + 600, amounts: { TWD: 1000 } },
     ],
+    jewels: [
+      { ...p(15), at: t0 + 620, count: 3 },
+      { ...p(16), at: t0 + 650, count: 1 },
+    ],
     milestones: [
       { ...p(13), at: t0 + 700, detail: '12 個月' },
       { ...p(14), at: t0 + 800, detail: '3 個月' },

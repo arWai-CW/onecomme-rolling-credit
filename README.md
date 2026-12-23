@@ -1,6 +1,6 @@
 # OneComme 片尾滾動名單（YouTube）
 
-OneComme 插件。它統計本次直播的新會員、會員贈送、Super Chat / Super Sticker、會員里程碑與 Raid，並在 OBS 瀏覽器來源播放片尾滾動名單。
+OneComme 插件。它統計本次直播的新會員、會員贈送、Super Chat / Super Sticker、YouTube 禮物（Jewel）、會員里程碑與 Raid，並在 OBS 瀏覽器來源播放片尾滾動名單。
 
 ## 安裝
 
@@ -17,7 +17,8 @@ OneComme 插件。它統計本次直播的新會員、會員贈送、Super Chat 
 
 ## 規則
 
-- 同一場直播用 `data.liveId` 判斷。同一個枠出現新的 liveId 時，自動重設該枠的資料。設定頁也可以手動重設。
+- 同一場直播用 `data.liveId` 判斷。同一個枠收到新直播的留言（包含一般聊天）或更換為新直播網址時，自動重設該枠的資料，避免無贊助／訂閱的直播誤播上次名單。設定頁也可以手動重設。
+- YouTube 禮物（Jewel，OneComme v9.1.0+）：YouTube 不提供金額／幣別，會獨立顯示於「感謝禮物」區塊並累計每位觀眾的贈送次數。
 - 不統計 `meta.isUpdate` 的留言，也用 `data.id` 去除重複留言。資料存在插件的 `state.json`，重開 OneComme 不會遺失。
 - Super Chat 依原幣別顯示。同一人的多筆會合併，同幣別相加，不同幣別並列。「依金額排序」用固定匯率換算，只用來排序。
 - 降落（Raid）使用 OneComme v9.2.0 的試驗功能，預設關閉，只顯示來源頻道名稱（YouTube 不提供人數）。在設定頁可以手動補上降落。

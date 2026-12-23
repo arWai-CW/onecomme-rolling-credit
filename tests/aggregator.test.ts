@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { applyComment, applyEvent, normalizeCommentsPayload, type IncomingComment } from '../src/plugin/aggregator'
+import {
+  applyComment,
+  applyEvent,
+  applyServices,
+  extractYouTubeLiveId,
+  normalizeCommentsPayload,
+  type IncomingComment,
+} from '../src/plugin/aggregator'
 import { buildCredits, formatAmounts, scrollTimeline } from '../src/shared/credits'
 import { createDefaultState, normalizeSettings } from '../src/shared/defaults'
 
@@ -16,11 +23,62 @@ function yt(data: IncomingComment['data'], extra: Partial<IncomingComment> = {})
 }
 
 describe('applyComment', () => {
-  it('ignores normal chat and other platforms', () => {
+  it('ignores normal chat without liveId and other platforms', () => {
     const s = createDefaultState()
-    expect(applyComment(s, yt({ comment: 'hi' }))).toBe(false)
+    expect(applyComment(s, yt({ comment: 'hi', liveId: '' }))).toBe(false)
     expect(applyComment(s, { ...yt({ giftType: 'superchat', price: 100, currency: 'JPY' }), service: 'twitch' })).toBe(false)
     expect(Object.keys(s.sessions)).toHaveLength(0)
+  })
+
+  it('tracks session liveId on normal chat without creating credits, and resets previous stream on new liveId', () => {
+    const s = createDefaultState()
+    applyComment(s, yt({ giftType: 'superchat', price: 1000, currency: 'JPY', liveId: 'live1' }))
+    applyComment(s, yt({ giftType: 'subscribe', liveId: 'live1', userId: 'u2', name: 'Bob' }))
+    s.manualRaids.push({ id: 'm1', name: 'OldRaid', at: 0, manual: true })
+    expect(buildCredits(s).length).toBeGreaterThan(0)
+
+    // Next stream starts with only normal chat (no donations / memberships)
+    expect(applyComment(s, yt({ comment: 'hello!', liveId: 'live2', userId: 'u3', name: 'Viewer' }))).toBe(true)
+    expect(s.sessions.frame1!.liveId).toBe('live2')
+    expect(s.manualRaids).toEqual([])
+    expect(buildCredits(s)).toEqual([])
+
+    // Subsequent normal chat in the same stream does not mark state dirty again
+    expect(applyComment(s, yt({ comment: 'hi again', liveId: 'live2', userId: 'u4', name: 'Viewer2' }))).toBe(false)
+  })
+
+  it('collects YouTube jewel gifts, accumulates counts per user, and displays them in credits', () => {
+    const s = createDefaultState()
+    expect(applyComment(s, yt({ giftType: 'jewel', userId: 'j1', name: 'JewelFan' }))).toBe(true)
+    expect(applyComment(s, yt({ giftType: 'jewel', userId: 'j1', name: 'JewelFan', giftCount: 3 }))).toBe(true)
+    expect(applyComment(s, yt({ giftType: 'jewel', userId: 'j2', name: 'ComboFan', combo: 2 }))).toBe(true)
+
+    expect(s.sessions.frame1!.jewels).toEqual([
+      expect.objectContaining({ userId: 'j1', name: 'JewelFan', count: 4 }),
+      expect.objectContaining({ userId: 'j2', name: 'ComboFan', count: 2 }),
+    ])
+
+    const section = buildCredits(s).find((c) => c.key === 'jewels')!
+    expect(section.title).toBe('感謝禮物')
+    expect(section.rows).toEqual([
+      { key: 'j1', name: 'JewelFan', profileImage: 'a.png', detail: '×4' },
+      { key: 'j2', name: 'ComboFan', profileImage: 'a.png', detail: '×2' },
+    ])
+  })
+
+  it('resets old session when services update points to a new YouTube video URL', () => {
+    const s = createDefaultState()
+    applyComment(s, yt({ giftType: 'superchat', price: 500, currency: 'JPY', liveId: 'oldVideoId1' }))
+    expect(buildCredits(s)).toHaveLength(1)
+
+    // Channel live URL without explicit video ID does not falsely reset
+    expect(applyServices(s, [{ id: 'frame1', name: 'My Channel', url: 'https://www.youtube.com/@mychannel/live' }])).toBe(false)
+    expect(buildCredits(s)).toHaveLength(1)
+
+    // Explicit new video URL resets the old session even with zero comments
+    expect(applyServices(s, [{ id: 'frame1', name: 'My Channel', url: 'https://www.youtube.com/watch?v=newVideoId2' }])).toBe(true)
+    expect(s.sessions.frame1!.liveId).toBe('newVideoId2')
+    expect(buildCredits(s)).toEqual([])
   })
 
   it('merges super chats per person and per currency', () => {
@@ -124,9 +182,18 @@ describe('helpers', () => {
     expect(text).toBe('¥1,500 + $5.50 + NT$150')
   })
 
+  it('extracts YouTube liveId from watch/live/youtu.be/shorts URLs but not channel live URLs', () => {
+    expect(extractYouTubeLiveId('https://www.youtube.com/watch?v=abc12345678')).toBe('abc12345678')
+    expect(extractYouTubeLiveId('https://youtu.be/abc12345678?si=foo')).toBe('abc12345678')
+    expect(extractYouTubeLiveId('https://www.youtube.com/live/abc12345678')).toBe('abc12345678')
+    expect(extractYouTubeLiveId('https://www.youtube.com/shorts/abc12345678')).toBe('abc12345678')
+    expect(extractYouTubeLiveId('https://www.youtube.com/@handle/live')).toBe('')
+    expect(extractYouTubeLiveId('https://www.youtube.com/channel/UC123/live')).toBe('')
+  })
+
   it('normalizeSettings keeps every section once', () => {
     const st = normalizeSettings({ sections: [{ key: 'donations', enabled: false, title: 'SC' }, { key: 'donations', enabled: true, title: 'dup' }] as never })
-    expect(st.sections.map((x) => x.key)).toEqual(['donations', 'raids', 'members', 'gifts', 'milestones'])
+    expect(st.sections.map((x) => x.key)).toEqual(['donations', 'raids', 'members', 'gifts', 'jewels', 'milestones'])
     expect(st.sections[0]).toEqual({ key: 'donations', enabled: false, title: 'SC' })
   })
 })

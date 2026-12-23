@@ -2,7 +2,7 @@
 
 export const PLUGIN_UID = 'com.onecomme.rolling-credit'
 
-export type SectionKey = 'raids' | 'members' | 'gifts' | 'donations' | 'milestones'
+export type SectionKey = 'raids' | 'members' | 'gifts' | 'donations' | 'jewels' | 'milestones'
 
 export interface SectionSetting {
   key: SectionKey
@@ -74,6 +74,11 @@ export interface DonationEntry extends Person {
   amounts: Record<string, number>
 }
 
+export interface JewelEntry extends Person {
+  at: number
+  count: number
+}
+
 export interface MilestoneEntry extends Person {
   at: number
   detail: string
@@ -96,6 +101,7 @@ export interface Session {
   members: MemberEntry[]
   gifters: GifterEntry[]
   donations: DonationEntry[]
+  jewels: JewelEntry[]
   milestones: MilestoneEntry[]
   raids: RaidEntry[]
   /** data.id of counted messages, for de-duplication */
